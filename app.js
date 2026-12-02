@@ -11,7 +11,15 @@
   const COL = { g: 'var(--g)', y: 'var(--y)', r: 'var(--r)' };
   const HEX = { g: '#22C55E', y: '#F5B83D', r: '#F0616D' };
   const TXT = { g: '達標', y: '注意', r: '落後' };
-  let idToken = '', current = '';
+  let idToken = '', current = '', view = qs.get('view') === 'week' ? 'week' : 'today';
+
+  /** 上方分頁：今日／本週 */
+  function tabs() {
+    return '<div class="tabs"><button data-v="today"' + (view === 'today' ? ' class="on"' : '') + '>今日</button><button data-v="week"' + (view === 'week' ? ' class="on"' : '') + '>本週報告</button></div>';
+  }
+  function bindTabs() {
+    document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { if (b.dataset.v !== view) { view = b.dataset.v; view === 'today' ? loadToday() : load(''); } });
+  }
 
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const fmt = n => Math.round(n).toLocaleString('zh-TW');
@@ -133,7 +141,7 @@
     if (ss[2] !== 'g') notes.push('脂肪超標');
     if (ss[0] !== 'g') notes.push(a.kcal > g.kcal ? '熱量偏高' : '熱量偏低');
     const thisWeek = D.end >= D.today, mg = mealGrid(D);
-    $app.innerHTML =
+    $app.innerHTML = tabs() +
       '<div class="nav"><button id="prev">‹ 上一週</button><span>' + (DEMO ? '預覽・範例資料' : '體態管理師・週報') + '</span><button id="next"' + (thisWeek ? ' disabled' : '') + '>下一週 ›</button></div>' +
       '<div class="sub">' + md(D.start) + '（一）～ ' + md(D.end) + '（日）' + (thisWeek ? '・本週進行中' : '') + '</div><h1>本週進度報告</h1>' +
       '<div class="status"><div><small>整體狀態</small><b>' + esc(notes.length ? notes.join('・') : '各項指標都在目標內') + '</b></div><span class="pill" style="background:' + HEX[overall] + ';color:' + (overall === 'y' ? '#1F2937' : '#fff') + '">' + TXT[overall] + '</span></div>' +
@@ -151,9 +159,85 @@
       '<div class="foot">網頁版本 1127c・資料來源：飲食控制紀錄（Google 試算表）・目標 熱量 ' + fmt(g.kcal) + ' 大卡、蛋白質 ' + g.pro + ' 克、脂肪 ' + g.fat + ' 克</div>';
     document.getElementById('prev').onclick = () => load(addDays(D.start, -1));
     document.getElementById('next').onclick = () => load(addDays(D.end, 7));
+    bindTabs();
     window.scrollTo(0, 0);
   }
 
+  /* ───────── 今日頁 ───────── */
+  const MEAL_ORDER = ['早餐', '午餐', '下午茶', '晚餐', '宵夜', '點心', '運動後'];
+  const MEAL_CUT = { 早餐: 10.5, 午餐: 14.5, 晚餐: 22 };
+  function ring(v, goal) {
+    const r = 54, c = 2 * Math.PI * r, pct = Math.min(v / goal, 1), over = v > goal;
+    return '<svg viewBox="0 0 140 140" class="ring"><circle cx="70" cy="70" r="' + r + '" stroke="#1E293B" stroke-width="12" fill="none"/>' +
+      '<circle cx="70" cy="70" r="' + r + '" stroke="' + (over ? '#F0616D' : '#34D399') + '" stroke-width="12" fill="none" stroke-linecap="round" stroke-dasharray="' + (c * pct).toFixed(1) + ' ' + c.toFixed(1) + '" transform="rotate(-90 70 70)"/>' +
+      '<text x="70" y="66" text-anchor="middle" class="rv">' + fmt(Math.abs(goal - v)) + '</text><text x="70" y="88" text-anchor="middle" class="rl">' + (over ? '已超過 大卡' : '還可以吃 大卡') + '</text></svg>';
+  }
+  function macroRow(name, v, g, unit, color, mode) {
+    const pct = Math.min(v / g, 1) * 100, left = g - v, over = left < 0 && mode === 'max';
+    const c = over ? '#F0616D' : color;
+    return '<div class="mrow"><div class="mh"><span><i style="background:' + color + '"></i>' + name + '</span><b>' + fmt(v) + '<small> / ' + g + ' ' + unit + '</small></b></div>' +
+      '<div class="mbar"><i style="width:' + pct + '%;background:linear-gradient(90deg,' + c + '55,' + c + ')"></i></div>' +
+      '<div class="mf"><span style="color:' + c + '">' + Math.round(v / g * 100) + '%</span><em style="border-color:' + c + ';color:' + c + '">' + (left >= 0 ? '剩 ' + fmt(left) : '超過 ' + fmt(-left)) + ' ' + unit + '</em></div></div>';
+  }
+  function renderToday(T) {
+    const g = T.goals, sum = k => T.items.reduce((a, x) => a + x[k], 0);
+    const kcal = sum('kcal'), pro = sum('pro'), fat = sum('fat'), carb = sum('carb');
+    const t = new Date(Date.now() + 8 * 3600e3), hour = t.getUTCHours() + t.getUTCMinutes() / 60;
+    const meals = MEAL_ORDER.filter(m => T.items.some(x => x.meal === m) || MEAL_CUT[m])
+      .concat([...new Set(T.items.map(x => x.meal))].filter(m => !MEAL_ORDER.includes(m)));
+    const mealHtml = meals.map(m => {
+      const list = T.items.filter(x => x.meal === m), k = list.reduce((a, x) => a + x.kcal, 0);
+      if (!list.length) {
+        const late = T.date < T.today || hour >= MEAL_CUT[m];
+        return '<div class="meal ' + (late ? 'miss' : 'wait') + '"><div class="mt"><b>' + m + '</b><span>' + (late ? '未回報' : '還沒到') + '</span></div>' +
+          (late ? '<div class="hint">在 LINE 傳「' + m + '」再傳照片或文字就能補記</div>' : '') + '</div>';
+      }
+      return '<div class="meal"><div class="mt"><b>' + m + '</b><span>' + fmt(k) + ' 大卡</span></div>' + list.map(x =>
+        '<div class="it"><div><b>' + esc(x.food) + '</b><small>' + esc(x.portion || '') + (x.src ? '・' + esc(x.src) : '') + '</small>' +
+        '<div class="pfc"><span class="p">蛋白 ' + fmt(x.pro) + '</span><span class="f">脂肪 ' + fmt(x.fat) + '</span><span class="c">碳水 ' + fmt(x.carb) + '</span></div></div>' +
+        '<div class="ik">' + fmt(x.kcal) + '<small>大卡</small></div></div>').join('') + '</div>';
+    }).join('');
+    const ex = T.exer.length ? T.exer.map(x => '<div class="row"><span>' + esc(x.item) + '</span><b>' + x.min + ' 分鐘</b></div>').join('') : '<div class="row"><span>今天還沒有運動紀錄</span></div>';
+    $app.innerHTML = tabs() +
+      '<div class="nav"><button id="prev">‹ 前一天</button><span>' + (DEMO ? '預覽・範例資料' : '體態管理師・今日') + '</span><button id="next"' + (T.date >= T.today ? ' disabled' : '') + '>後一天 ›</button></div>' +
+      '<div class="sub">' + md(T.date) + '（' + WD[(new Date(T.date + 'T12:00:00+08:00').getUTCDay() + 6) % 7] + '）' + (T.date === T.today ? '・今天' : '') + '</div><h1>今日飲食</h1>' +
+      '<div class="card hero">' + ring(kcal, g.kcal) + '<div class="hs"><div><small>已攝取</small><b>' + fmt(kcal) + '</b><em>大卡</em></div><div><small>目標</small><b>' + fmt(g.kcal) + '</b><em>大卡</em></div>' +
+      '<div><small>體重</small><b>' + (T.weight || '—') + '</b><em>' + (T.weight ? '公斤' : '今天未記') + '</em></div></div></div>' +
+      '<div class="card">' + macroRow('蛋白質', pro, g.pro, '克', '#FF7A6B', 'min') + macroRow('脂肪', fat, g.fat, '克', '#FFB84D', 'max') + macroRow('碳水', carb, g.carb, '克', '#5AA9E6', 'max') + '</div>' +
+      '<div class="card"><div class="ct">各餐明細<span>共 ' + T.items.length + ' 項</span></div>' + mealHtml + '</div>' +
+      '<div class="card"><div class="ct">今日運動</div>' + ex + '</div>' +
+      '<div class="foot">網頁版本 1202a・修改或刪除品項請先在 LINE 操作，網頁修改功能下一版開放</div>';
+    document.getElementById('prev').onclick = () => loadToday(addDays(T.date, -1));
+    document.getElementById('next').onclick = () => loadToday(addDays(T.date, 1));
+    bindTabs();
+    window.scrollTo(0, 0);
+  }
+  async function loadToday(date) {
+    $app.innerHTML = '<div class="loading">讀取中…</div>';
+    if (DEMO) return renderToday(demoToday(date));
+    try {
+      const res = await fetch(CFG.API_URL + '?api=dash', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ idToken: idToken, view: 'today', date: date || '' }) });
+      const T = await res.json();
+      if (!T.ok) return apiError(T.err);
+      if (!T.items) { view = 'week'; return render(T); } // Apps Script 還是舊版（v4.25）時，先顯示週報
+      renderToday(T);
+    } catch (e) { showError('連線失敗', '請確認網路後重新打開。'); }
+  }
+  function demoToday(date) {
+    const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+    const I = (meal, food, portion, kcal, pro, fat, carb, src) => ({ meal, food, portion, kcal, pro, fat, carb, src });
+    return { ok: true, date: date || today, today: today, goals: { kcal: 1800, carb: 225, fat: 40, pro: 135 }, weight: 72.35,
+      items: [I('早餐', '無糖豆漿', '330 毫升', 117, 11.6, 6.6, 3.3, '包裝標示'), I('早餐', '茶葉蛋', '2 顆', 150, 13, 10, 1.4, '過往紀錄'),
+        I('午餐', '雞胸肉便當', '1 個', 620, 42, 16, 72, 'AI 估算'), I('午餐', '無糖綠茶', '中杯', 0, 0, 0, 0, '包裝標示'),
+        I('下午茶', '希臘優格', '1 杯', 120, 11, 3, 12, '包裝標示')],
+      exer: [{ item: '重訓（背、二頭）', min: 75 }] };
+  }
+
+  function apiError(err) {
+    const m = { not_owner: '這個儀表板只開放給機器人擁有者。', invalid_token: '登入已過期，請關閉後重新打開。', not_ready: '機器人還沒完成儀表板設定（DASH_CHANNEL_ID）。', too_many: '讀取太頻繁，請稍後再試。' };
+    showError('沒辦法讀取資料', m[err] || '伺服器發生錯誤，請稍後再試。');
+  }
   async function load(end) {
     $app.innerHTML = '<div class="loading">讀取中…</div>';
     if (DEMO) return render(demoData(end));
@@ -163,10 +247,7 @@
         body: JSON.stringify({ idToken: idToken, end: end || '' })
       });
       const D = await res.json();
-      if (!D.ok) {
-        const m = { not_owner: '這個儀表板只開放給機器人擁有者。', invalid_token: '登入已過期，請關閉後重新打開。', not_ready: '機器人還沒完成儀表板設定（DASH_CHANNEL_ID）。', too_many: '讀取太頻繁，請稍後再試。' };
-        return showError('沒辦法讀取資料', m[D.err] || '伺服器發生錯誤，請稍後再試。');
-      }
+      if (!D.ok) return apiError(D.err);
       render(D);
     } catch (e) { showError('連線失敗', '請確認網路後重新打開。'); }
   }
@@ -191,14 +272,16 @@
   }
 
   async function start() {
-    if (DEMO) return load('');
+    if (DEMO) return view === 'today' ? loadToday('') : load('');
     if (!CFG.LIFF_ID || !CFG.API_URL) return showError('還沒設定', 'config.js 的 LIFF_ID 和 API_URL 還沒填。');
     try {
       await liff.init({ liffId: CFG.LIFF_ID });
       if (!liff.isLoggedIn()) return liff.login();
       idToken = liff.getIDToken();
       if (!idToken) return showError('沒有取得登入資訊', 'LIFF 設定的 Scope 需要勾選 openid。');
-      load(new URLSearchParams(location.search).get('end') || ''); // LIFF 轉址後才讀網址參數
+      const p = new URLSearchParams(location.search);  // LIFF 轉址後才讀網址參數
+      if (p.get('end')) view = 'week';
+      view === 'today' ? loadToday('') : load(p.get('end') || '');
     } catch (e) { showError('LINE 初始化失敗', String(e && e.message || e)); }
   }
   start();
