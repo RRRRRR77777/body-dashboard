@@ -193,7 +193,7 @@
         return '<div class="meal ' + (late ? 'miss' : 'wait') + '"><div class="mt"><b>' + m + '</b><span>' + (late ? '未回報' : '還沒到') + '</span></div>' +
           (late ? '<div class="hint">在 LINE 傳「' + m + '」再傳照片或文字就能補記</div>' : '') + '</div>';
       }
-      return '<div class="meal"><div class="mt"><b>' + m + '</b><span>' + fmt(k) + ' 大卡</span></div>' + list.map(x =>
+      return '<div class="meal"><div class="mt"><b>' + esc(m) + '</b><span>' + fmt(k) + ' 大卡</span></div>' + list.map(x =>
         '<div class="it"><div><b>' + esc(x.food) + '</b><small>' + esc(x.portion || '') + (x.src ? '・' + esc(x.src) : '') + '</small>' +
         '<div class="pfc"><span class="p">蛋白 ' + fmt(x.pro) + '</span><span class="f">脂肪 ' + fmt(x.fat) + '</span><span class="c">碳水 ' + fmt(x.carb) + '</span></div></div>' +
         '<div class="ik">' + fmt(x.kcal) + '<small>大卡</small></div></div>').join('') + '</div>';
@@ -207,7 +207,7 @@
       '<div class="card">' + macroRow('蛋白質', pro, g.pro, '克', '#FF7A6B', 'min') + macroRow('脂肪', fat, g.fat, '克', '#FFB84D', 'max') + macroRow('碳水', carb, g.carb, '克', '#5AA9E6', 'max') + '</div>' +
       '<div class="card"><div class="ct">各餐明細<span>共 ' + T.items.length + ' 項</span></div>' + mealHtml + '</div>' +
       '<div class="card"><div class="ct">今日運動</div>' + ex + '</div>' +
-      '<div class="foot">網頁版本 1202b・修改或刪除品項請先在 LINE 操作，網頁修改功能下一版開放</div>';
+      '<div class="foot">網頁版本 1202c・修改或刪除品項請先在 LINE 操作，網頁修改功能下一版開放</div>';
     document.getElementById('prev').onclick = () => loadToday(addDays(T.date, -1));
     document.getElementById('next').onclick = () => loadToday(addDays(T.date, 1));
     bindTabs();
@@ -281,7 +281,7 @@
     $app.innerHTML = tabs() + '<div class="sub">' + (DEMO ? '預覽・範例資料' : '體態管理師・重訓') + '</div><h1>重訓紀錄</h1>' +
       '<div class="k3"><div><small>本週訓練</small><b>' + L.week.days + '</b><em>次</em></div><div><small>本週訓練量</small><b>' + fmt(L.week.vol) + '</b><em>公斤</em></div><div><small>本月創新高</small><b style="color:#34D399">' + L.monthPR + '</b><em>個動作</em></div></div>' +
       '<div class="parts">' + parts.map(p => '<span data-p="' + p + '"' + (p === liftPart ? ' class="on"' : '') + '>' + (PART_NAME[p] || p) + '</span>').join('') + '</div>' + cards +
-      '<div class="foot">網頁版本 1202b・點動作卡片可以展開成長圖與前幾次紀錄</div>';
+      '<div class="foot">網頁版本 1202c・點動作卡片可以展開成長圖與前幾次紀錄</div>';
     document.querySelectorAll('.parts span').forEach(e => e.onclick = () => { liftPart = e.dataset.p; liftOpen = ''; renderLift(liftData); });
     document.querySelectorAll('.card.mini').forEach(e => e.onclick = () => { liftOpen = e.dataset.a; renderLift(liftData); });
     const more = document.querySelector('.more[data-all]'); if (more) more.onclick = () => renderLift(liftData, true);
