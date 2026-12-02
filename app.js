@@ -11,14 +11,15 @@
   const COL = { g: 'var(--g)', y: 'var(--y)', r: 'var(--r)' };
   const HEX = { g: '#22C55E', y: '#F5B83D', r: '#F0616D' };
   const TXT = { g: '達標', y: '注意', r: '落後' };
-  let idToken = '', current = '', view = qs.get('view') === 'week' ? 'week' : 'today';
+  let idToken = '', current = '', view = ['week', 'lift'].includes(qs.get('view')) ? qs.get('view') : 'today';
 
   /** 上方分頁：今日／本週 */
   function tabs() {
-    return '<div class="tabs"><button data-v="today"' + (view === 'today' ? ' class="on"' : '') + '>今日</button><button data-v="week"' + (view === 'week' ? ' class="on"' : '') + '>本週報告</button></div>';
+    return '<div class="tabs">' + [['today', '今日'], ['lift', '重訓'], ['week', '本週報告']].map(t => '<button data-v="' + t[0] + '"' + (view === t[0] ? ' class="on"' : '') + '>' + t[1] + '</button>').join('') + '</div>';
   }
+  function go() { view === 'today' ? loadToday('') : view === 'lift' ? loadLift() : load(''); }
   function bindTabs() {
-    document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { if (b.dataset.v !== view) { view = b.dataset.v; view === 'today' ? loadToday() : load(''); } });
+    document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { if (b.dataset.v !== view) { view = b.dataset.v; go(); } });
   }
 
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -206,7 +207,7 @@
       '<div class="card">' + macroRow('蛋白質', pro, g.pro, '克', '#FF7A6B', 'min') + macroRow('脂肪', fat, g.fat, '克', '#FFB84D', 'max') + macroRow('碳水', carb, g.carb, '克', '#5AA9E6', 'max') + '</div>' +
       '<div class="card"><div class="ct">各餐明細<span>共 ' + T.items.length + ' 項</span></div>' + mealHtml + '</div>' +
       '<div class="card"><div class="ct">今日運動</div>' + ex + '</div>' +
-      '<div class="foot">網頁版本 1202a・修改或刪除品項請先在 LINE 操作，網頁修改功能下一版開放</div>';
+      '<div class="foot">網頁版本 1202b・修改或刪除品項請先在 LINE 操作，網頁修改功能下一版開放</div>';
     document.getElementById('prev').onclick = () => loadToday(addDays(T.date, -1));
     document.getElementById('next').onclick = () => loadToday(addDays(T.date, 1));
     bindTabs();
@@ -223,6 +224,89 @@
       if (!T.items) { view = 'week'; return render(T); } // Apps Script 還是舊版（v4.25）時，先顯示週報
       renderToday(T);
     } catch (e) { showError('連線失敗', '請確認網路後重新打開。'); }
+  }
+  /* ───────── 重訓頁 ───────── */
+  let liftData = null, liftPart = '全部', liftOpen = '';
+  const PART_ORDER = ['全部', '背', '胸', '腿', '肩', '手', '腹', '其他'];
+  const PART_NAME = { 手: '手臂' };
+  const kg = v => String(Math.round(v * 10) / 10);
+  const md2 = d => Number(d.slice(5, 7)) + '/' + Number(d.slice(8));
+  function liftLine(ss) {
+    const W = 340, Ht = 130, pl = 28, pr = 12, pt = 16, pb = 22, ws = ss.map(s => s.top);
+    let mn = Math.min(...ws), mx = Math.max(...ws); if (mx - mn < 4) { mn -= 2; mx += 2; } const pad = (mx - mn) * 0.15; mn -= pad; mx += pad;
+    const n = ss.length, X = i => n === 1 ? (pl + W - pr) / 2 : pl + i * (W - pl - pr) / (n - 1), Y = v => pt + (mx - v) / (mx - mn) * (Ht - pt - pb);
+    const step = (mx - mn) > 30 ? 10 : 5, g = [];
+    for (let v = Math.ceil(mn / step) * step; v <= mx; v += step) g.push('<line x1="' + pl + '" x2="' + (W - pr) + '" y1="' + Y(v) + '" y2="' + Y(v) + '" stroke="#1E293B"/><text x="0" y="' + (Y(v) + 3) + '">' + v + '</text>');
+    const pts = ws.map((v, i) => X(i) + ',' + Y(v)).join(' ');
+    let best = 0, dots = '';
+    ws.forEach((v, i) => {
+      const pr2 = i > 0 && v > best; best = Math.max(best, v);
+      dots += '<circle cx="' + X(i) + '" cy="' + Y(v) + '" r="' + (pr2 ? 5 : 3.5) + '" fill="' + (pr2 ? '#34D399' : '#0B1220') + '" stroke="' + (pr2 ? '#A7F3D0' : '#5AA9E6') + '" stroke-width="2"/>';
+      const every = Math.ceil(n / 4);
+      if (i === n - 1 || (n - 1 - i) % every === 0) dots += '<text x="' + X(i) + '" y="' + (Ht - 5) + '" text-anchor="' + (i === n - 1 && n > 1 ? 'end' : 'middle') + '">' + md2(ss[i].d) + '</text>';
+    });
+    return '<svg class="lchart" viewBox="0 0 ' + W + ' ' + Ht + '"><defs><linearGradient id="lga" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#34D399" stop-opacity=".35"/><stop offset="1" stop-color="#34D399" stop-opacity="0"/></linearGradient></defs>' + g.join('') +
+      (n > 1 ? '<polygon points="' + X(0) + ',' + (Ht - pb) + ' ' + pts + ' ' + X(n - 1) + ',' + (Ht - pb) + '" fill="url(#lga)"/><polyline points="' + pts + '" fill="none" stroke="#34D399" stroke-width="2.5"/>' : '') + dots +
+      '<text x="' + (W - pr) + '" y="10" text-anchor="end" style="fill:#34D399">● 創新高</text></svg>';
+  }
+  function liftHist(ss, all) {
+    const rows = ss.slice(-(all ? 12 : 5)).reverse(), base = ss.length - rows.length;
+    return '<div class="hist"><div class="h hd"><span>日期</span><span>重量 × 次數 × 組數</span><span style="text-align:right">訓練量</span></div>' + rows.map((s, i) => {
+      const prev = ss[ss.length - 2 - i], d = prev ? s.vol - prev.vol : null;
+      return '<div class="h"><div class="d">' + md2(s.d) + '<small>週' + WD[(new Date(s.d + 'T12:00:00+08:00').getUTCDay() + 6) % 7] + '</small></div><div class="sets">' +
+        s.sets.map(x => '<i' + (x[0] === s.top ? ' class="top"' : '') + '>' + kg(x[0]) + '×' + x[1] + '×' + x[2] + '</i>').join('') + '</div><div class="vol">' + fmt(s.vol) +
+        (d === null ? '<small class="eq">第一次</small>' : '<small class="' + (d > 0 ? 'up' : d < 0 ? 'dn' : 'eq') + '">' + (d > 0 ? '▲ ' + fmt(d) : d < 0 ? '▼ ' + fmt(-d) : '－ 持平') + '</small>') + '</div></div>';
+    }).join('') + '</div>' + (!all && ss.length > 5 ? '<div class="more" data-all="1">看最近 ' + ss.length + ' 次紀錄 ›</div>' : '');
+  }
+  function liftSpark(ss) {
+    const a = ss.map(s => s.top); if (a.length < 2) return '';
+    const X = i => 4 + i * 88 / (a.length - 1), mn = Math.min(...a), mx = Math.max(...a), Y = v => 30 - (v - mn) / (mx - mn || 1) * 24;
+    return '<svg class="spk" viewBox="0 0 96 36"><polyline points="' + a.map((v, i) => X(i) + ',' + Y(v)).join(' ') + '" fill="none" stroke="#5AA9E6" stroke-width="2.5"/><circle cx="' + X(a.length - 1) + '" cy="' + Y(a[a.length - 1]) + '" r="3.5" fill="#5AA9E6"/></svg>';
+  }
+  function renderLift(L, showAll) {
+    liftData = L;
+    const parts = PART_ORDER.filter(p => p === '全部' || L.actions.some(a => a.key === p));
+    if (!parts.includes(liftPart)) liftPart = '全部';
+    const list = L.actions.filter(a => liftPart === '全部' || a.key === liftPart);
+    if (!list.some(a => a.name === liftOpen)) liftOpen = list.length ? list[0].name : '';
+    const cards = list.map(a => {
+      const ss = a.sessions, last = ss[ss.length - 1];
+      if (a.name !== liftOpen) return '<div class="card mini" data-a="' + esc(a.name) + '"><div><h3>' + esc(a.name) + '</h3><p>上次 ' + md2(a.last) + '・' + last.sets.map(x => kg(x[0]) + '×' + x[1] + '×' + x[2]).join('、') + '・最佳 ' + kg(a.best) + ' 公斤</p></div>' + liftSpark(ss) + '</div>';
+      const isPR = ss.length > 1 && last.top >= a.best && last.top > Math.max(...ss.slice(0, -1).map(s => s.top));
+      const bestSet = ss.flatMap(s => s.sets).filter(x => x[0] === a.best).sort((x, y) => y[1] - x[1])[0] || [a.best, 0];
+      return '<div class="card lc"><div class="top"><div><h3>' + esc(a.name) + '<small>' + esc(PART_NAME[a.key] || a.part) + '</small>' + (isPR ? '<span class="pr">PR</span>' : '') + '</h3><div class="sub" style="margin-top:4px">共 ' + a.count + ' 次・最後一次 ' + md2(a.last) + '</div></div>' +
+        '<div class="best"><small>最佳</small><b>' + kg(a.best) + '</b><em> 公斤 × ' + bestSet[1] + '</em></div></div>' + liftLine(ss) +
+        '<div class="ct" style="margin-top:6px">前幾次紀錄<span>綠框＝當天最重的組</span></div>' + liftHist(ss, showAll) + '</div>';
+    }).join('') || '<div class="card"><div class="row"><span>還沒有重訓紀錄。在 LINE 傳「高位下拉 50/10/3」就能記錄。</span></div></div>';
+    $app.innerHTML = tabs() + '<div class="sub">' + (DEMO ? '預覽・範例資料' : '體態管理師・重訓') + '</div><h1>重訓紀錄</h1>' +
+      '<div class="k3"><div><small>本週訓練</small><b>' + L.week.days + '</b><em>次</em></div><div><small>本週訓練量</small><b>' + fmt(L.week.vol) + '</b><em>公斤</em></div><div><small>本月創新高</small><b style="color:#34D399">' + L.monthPR + '</b><em>個動作</em></div></div>' +
+      '<div class="parts">' + parts.map(p => '<span data-p="' + p + '"' + (p === liftPart ? ' class="on"' : '') + '>' + (PART_NAME[p] || p) + '</span>').join('') + '</div>' + cards +
+      '<div class="foot">網頁版本 1202b・點動作卡片可以展開成長圖與前幾次紀錄</div>';
+    document.querySelectorAll('.parts span').forEach(e => e.onclick = () => { liftPart = e.dataset.p; liftOpen = ''; renderLift(liftData); });
+    document.querySelectorAll('.card.mini').forEach(e => e.onclick = () => { liftOpen = e.dataset.a; renderLift(liftData); });
+    const more = document.querySelector('.more[data-all]'); if (more) more.onclick = () => renderLift(liftData, true);
+    bindTabs();
+  }
+  async function loadLift() {
+    $app.innerHTML = '<div class="loading">讀取中…</div>';
+    if (DEMO) return renderLift(demoLift());
+    try {
+      const res = await fetch(CFG.API_URL + '?api=dash', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ idToken: idToken, view: 'lift' }) });
+      const L = await res.json();
+      if (!L.ok) return apiError(L.err);
+      if (!L.actions) { view = 'week'; return render(L); } // Apps Script 還是舊版時，先顯示週報
+      window.scrollTo(0, 0); renderLift(L);
+    } catch (e) { showError('連線失敗', '請確認網路後重新打開。'); }
+  }
+  function demoLift() {
+    const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+    const mk = (name, part, key, plan) => { const ss = plan.map((p, i) => ({ d: addDays(today, -3 * (plan.length - 1 - i) - 1), sets: p, vol: p.reduce((a, x) => a + x[0] * x[1] * x[2], 0), top: Math.max(...p.map(x => x[0])) }));
+      return { name, part, key, count: ss.length, best: Math.max(...ss.map(s => s.top)), last: ss[ss.length - 1].d, sessions: ss }; };
+    return { ok: true, today, week: { days: 2, vol: 9840 }, monthPR: 3, actions: [
+      mk('高位下拉', '背', '背', [[[45, 12, 1], [50, 10, 3]], [[45, 12, 1], [50, 10, 3]], [[50, 10, 4]], [[50, 12, 2], [52.5, 8, 2]], [[50, 12, 1], [52.5, 10, 3]], [[52.5, 10, 4]], [[52.5, 12, 2], [55, 8, 2]], [[50, 12, 1], [55, 10, 3]]]),
+      mk('坐姿划船', '背', '背', [[[35, 10, 4]], [[37.5, 10, 4]], [[40, 10, 4]], [[42.5, 10, 4]], [[45, 10, 4]], [[47.5, 8, 3]], [[45, 10, 4]]]),
+      mk('臥推', '胸', '胸', [[[40, 10, 3]], [[42.5, 10, 3]], [[45, 8, 3]], [[45, 10, 3]], [[47.5, 8, 3]]]),
+      mk('深蹲', '腿', '腿', [[[60, 10, 3]], [[65, 8, 3]], [[65, 10, 3]], [[70, 8, 3]]])] };
   }
   function demoToday(date) {
     const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
@@ -272,7 +356,7 @@
   }
 
   async function start() {
-    if (DEMO) return view === 'today' ? loadToday('') : load('');
+    if (DEMO) return go();
     if (!CFG.LIFF_ID || !CFG.API_URL) return showError('還沒設定', 'config.js 的 LIFF_ID 和 API_URL 還沒填。');
     try {
       await liff.init({ liffId: CFG.LIFF_ID });
@@ -281,7 +365,8 @@
       if (!idToken) return showError('沒有取得登入資訊', 'LIFF 設定的 Scope 需要勾選 openid。');
       const p = new URLSearchParams(location.search);  // LIFF 轉址後才讀網址參數
       if (p.get('end')) view = 'week';
-      view === 'today' ? loadToday('') : load(p.get('end') || '');
+      if (['week', 'lift'].includes(p.get('view'))) view = p.get('view');
+      view === 'week' ? load(p.get('end') || '') : go();
     } catch (e) { showError('LINE 初始化失敗', String(e && e.message || e)); }
   }
   start();
