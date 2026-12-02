@@ -271,7 +271,7 @@
     if (!list.some(a => a.name === liftOpen)) liftOpen = list.length ? list[0].name : '';
     const cards = list.map(a => {
       const ss = a.sessions, last = ss[ss.length - 1];
-      if (a.name !== liftOpen) return '<div class="card mini" data-a="' + esc(a.name) + '"><div><h3>' + esc(a.name) + '</h3><p>上次 ' + md2(a.last) + '・' + last.sets.map(x => kg(x[0]) + '×' + x[1] + '×' + x[2]).join('、') + '・最佳 ' + kg(a.best) + ' 公斤</p></div>' + liftSpark(ss) + '</div>';
+      if (a.name !== liftOpen) return '<div class="card mini" data-a="' + esc(a.name) + '"><div><h3>' + esc(a.name) + '</h3><p>上次 ' + md2(a.last) + '・' + last.sets.map(x => kg(x[0]) + '×' + x[1] + '×' + x[2]).join('、') + '<br>最佳 <b>' + kg(a.best) + '</b> 公斤</p></div>' + liftSpark(ss) + '</div>';
       const isPR = ss.length > 1 && last.top >= a.best && last.top > Math.max(...ss.slice(0, -1).map(s => s.top));
       const bestSet = ss.flatMap(s => s.sets).filter(x => x[0] === a.best).sort((x, y) => y[1] - x[1])[0] || [a.best, 0];
       return '<div class="card lc"><div class="top"><div><h3>' + esc(a.name) + '<small>' + esc(PART_NAME[a.key] || a.part) + '</small>' + (isPR ? '<span class="pr">PR</span>' : '') + '</h3><div class="sub" style="margin-top:4px">共 ' + a.count + ' 次・最後一次 ' + md2(a.last) + '</div></div>' +
